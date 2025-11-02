@@ -1,0 +1,11 @@
+filebeat.inputs:
+- type: log
+  enabled: true
+  paths:
+    - /var/log/nginx/access.log
+  fields:
+    host_ip: "{{ ansible_default_ipv4.address }}"
+    host_name: "{{ inventory_hostname }}"
+
+output.logstash:
+  hosts: ["{{ groups['load_balancers'][0] }}:5044"] # Відправляємо на LB:5044

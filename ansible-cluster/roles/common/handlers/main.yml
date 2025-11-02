@@ -1,0 +1,14 @@
+- name: Restart ssh service
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+
+- name: Restart node_exporter
+  ansible.builtin.service:
+    name: node_exporter
+    state: restarted
+
+- name: Restart filebeat
+  ansible.builtin.service:
+    name: filebeat
+    state: restarted

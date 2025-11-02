@@ -1,0 +1,37 @@
+---
+- name: Installing HAProxy
+  ansible.builtin.apt:
+    name: haproxy
+    state: present
+    update_cache: yes
+
+- name: HAProxy configuration 
+  ansible.builtin.blockinfile:
+    path: /etc/haproxy/haproxy.cfg
+    block: |
+      
+      frontend http_in
+          bind *:80
+          default_backend web_servers
+
+      backend web_servers
+          balance roundrobin
+          # Implementation Failover: check inter 2s fall 3 rise 2
+          server web01 {{ web_server_ip_1 }}:80 check inter 2s fall 3 rise 2
+          server web02 {{ web_server_ip_2 }}:80 check inter 2s fall 3 rise 2
+          
+      listen stats_page
+          bind *:8080
+          mode http
+          stats enable
+          stats uri /
+          stats auth admin:AnsiblePass123 
+          stats refresh 5s
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - HAProxy Config"
+  notify: Restart haproxy
+
+- name: HAProxy starts
+  ansible.builtin.service:
+    name: haproxy
+    state: started
+    enabled: yes

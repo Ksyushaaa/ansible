@@ -1,0 +1,139 @@
+---
+# ====================================================================
+# НАЛАШТУВАННЯ ELASTIC STACK (ELK)
+# Виконується тільки на lb-server (де знаходиться центральний стек)
+# ====================================================================
+
+# 1. ДОДАВАННЯ ELASTIC РЕПОЗИТОРІЮ (Ключі та джерела)
+- name: 1. Install required apt packages for repo setup
+  ansible.builtin.apt:
+    name: 
+      - apt-transport-https
+      - gnupg
+    state: present
+    update_cache: yes
+  tags: elk_install
+
+- name: 2. Import Elastic GPG key
+  ansible.builtin.apt_key:
+    url: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    state: present
+  tags: elk_install
+
+- name: 3. Add Elastic repository to apt sources
+  ansible.builtin.apt_repository:
+    repo: "deb https://artifacts.elastic.co/packages/8.x/apt stable main"
+    state: present
+    update_cache: yes
+  tags: elk_install
+
+# 2. ВСТАНОВЛЕННЯ СЕРВІСІВ ТА НАЛАШТУВАННЯ JVM
+- name: 4. Install Elasticsearch, Kibana, and Logstash (using apt)
+  ansible.builtin.apt:
+    name: 
+      - elasticsearch
+      - kibana
+      - logstash
+    state: present
+  tags: elk_install
+  
+- name: 4a. Set Elasticsearch JVM Heap Size to 4GB (Memory optimization)
+  ansible.builtin.lineinfile:
+    path: /etc/elasticsearch/jvm.options
+    regexp: '^-Xms'
+    line: '-Xms4g' 
+    state: present
+    backup: yes
+  notify: Restart elasticsearch
+  tags: elk_config
+
+- name: 4b. Set Elasticsearch JVM Heap Size Max
+  ansible.builtin.lineinfile:
+    path: /etc/elasticsearch/jvm.options
+    regexp: '^-Xmx'
+    line: '-Xmx4g' 
+    state: present
+  notify: Restart elasticsearch
+  tags: elk_config
+
+# 3. ЗАПУСК ELASTICSEARCH ТА LOGSTASH
+
+- name: 5. Start Elasticsearch and wait for availability
+  ansible.builtin.service:
+    name: elasticsearch
+    state: started
+    enabled: yes
+  tags: elk_config
+
+- name: 6. Wait for Elasticsearch to be available (port 9200)
+  ansible.builtin.wait_for:
+    port: 9200
+    host: localhost
+    delay: 10
+    timeout: 60
+  tags: elk_config
+  
+- name: 7. Copy Logstash configuration file
+  ansible.builtin.template:
+    src: logstash.conf.j2
+    dest: /etc/logstash/conf.d/02-input.conf 
+    owner: logstash
+    group: logstash
+    mode: '0644'
+  notify: Restart logstash
+  tags: elk_config
+
+- name: 8. Start and enable Logstash service
+  ansible.builtin.service:
+    name: logstash
+    state: started
+    enabled: yes
+  tags: elk_config
+
+
+# 4. НАЛАШТУВАННЯ KIBANA (АВТОРИЗАЦІЯ ТА TLS)
+
+- name: 9. Set Kibana to listen on all interfaces (0.0.0.0)
+  ansible.builtin.lineinfile:
+    path: /etc/kibana/kibana.yml
+    regexp: '^#?server.host:' 
+    line: 'server.host: "0.0.0.0"'
+    state: present
+  notify: Restart kibana
+
+- name: 10. Set Kibana service username and password
+  ansible.builtin.lineinfile:
+    path: /etc/kibana/kibana.yml
+    regexp: '^#?elasticsearch.username:'
+    line: 'elasticsearch.username: "kibana_system"'
+    state: present
+    
+- name: 11. Set Kibana service password
+  ansible.builtin.lineinfile:
+    path: /etc/kibana/kibana.yml
+    regexp: '^#?elasticsearch.password:'
+    line: 'elasticsearch.password: "AOy0H"' # <-- ВСТАВТЕ ВАШ ПАРОЛЬ KIBANA_SYSTEM
+    state: present
+  notify: Restart kibana
+
+- name: 12. Configure Kibana TLS/SSL verification
+  ansible.builtin.lineinfile:
+    path: /etc/kibana/kibana.yml
+    regexp: '^(#\s*)?elasticsearch.ssl.verificationMode:' 
+    line: 'elasticsearch.ssl.verificationMode: none'
+    state: present
+  notify: Restart kibana
+
+- name: 13. Ensure Elasticsearch hosts uses HTTPS
+  ansible.builtin.lineinfile:
+    path: /etc/kibana/kibana.yml
+    regexp: '^(#\s*)?elasticsearch.hosts:'
+    line: 'elasticsearch.hosts: ["https://localhost:9200"]'
+    state: present
+  notify: Restart kibana
+
+- name: 14. Start and enable Kibana
+  ansible.builtin.service:
+    name: kibana
+    state: started
+    enabled: yes

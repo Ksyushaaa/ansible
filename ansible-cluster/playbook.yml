@@ -1,0 +1,40 @@
+---
+#applies to all 3 servers
+- name: System settings and security
+  hosts: all
+  become: true          
+  roles:
+    - common
+  handlers:
+    - name: Restart sshd
+      ansible.builtin.service:
+        name: sshd
+        state: restarted
+
+# web-1 and web-2
+- name: Nginx configuring
+  hosts: web_servers
+  roles:
+    - webserver
+
+# lb-server
+- name: HAProxy configuring
+  hosts: load_balancers
+  roles:
+    - loadbalancer
+
+- name: System settings and common configuration
+  hosts: all
+  roles:
+    - common
+    
+- name: Configure Web Servers
+  hosts: web_servers
+  roles:
+    - webserver
+
+- name: Configure Load Balancer
+  hosts: load_balancers
+  roles:
+    - loadbalancer
+    - monitoring # <-- Запуск ролі моніторингу тільки на LB-сервері

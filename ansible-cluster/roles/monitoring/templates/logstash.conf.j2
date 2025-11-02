@@ -1,0 +1,29 @@
+input {
+  # Logstash приймає логи від Filebeat на порту 5044
+  beats {
+    port => 5044
+    ssl => false
+  }
+}
+
+filter {
+  # Фільтр для структурованого розбору логів Nginx
+  grok {
+    match => { "message" => "%{COMBINEDAPACHELOG}" }
+  }
+  # Видалення непотрібних полів
+  mutate {
+    remove_field => [ "agent", "ecs", "input", "log" ]
+  }
+}
+
+output {
+  # Вивід до Elasticsearch (на тому ж сервері, на порту 9200)
+  elasticsearch {
+    hosts => ["https://localhost:9200"]
+    ssl_verification_mode => "none"
+    user => "kibana_system"
+    password => "KibanaServicePass" # ВАШ ПАРОЛЬ
+    index => "logstash-%{+YYYY.MM.dd}"
+  }
+}

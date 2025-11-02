@@ -1,0 +1,133 @@
+---
+- name: 1. Creating user ansible_admin with sudo privileges
+  ansible.builtin.user:
+    name: ansible_admin
+    state: present
+    groups: sudo
+    append: yes
+    shell: /bin/bash
+
+- name: 2. Copy SSH public key for ansible_admin
+  ansible.posix.authorized_key:
+    user: ansible_admin
+    state: present
+    key: "{{ lookup('file', '/home/logi/.ssh/ansible_gcp_key.pub') }}"
+
+- name: 3. Ensure direct root login is disabled (if not already done)
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^PermitRootLogin'
+    line: 'PermitRootLogin no'
+    state: present
+  notify: Restart ssh service
+
+- name: Ensure sysstat (iostat, vmstat) is installed
+  ansible.builtin.apt:
+    name: sysstat
+    state: present
+    update_cache: yes
+  tags: diagnostics
+
+# monitoring
+
+- name: Add Prometheus group
+  ansible.builtin.group:
+    name: prometheus
+    state: present
+  tags: prometheus
+
+- name: Add Node Exporter user
+  ansible.builtin.user:
+    name: node_exporter
+    shell: /bin/false
+    group: prometheus
+    state: present
+  tags: prometheus
+
+- name: Download and unpack Node Exporter
+  ansible.builtin.unarchive:
+    src: https://github.com/prometheus/node_exporter/releases/download/v1.7.0/node_exporter-1.7.0.linux-amd64.tar.gz # version
+    dest: /usr/local/bin
+    remote_src: yes
+    extra_opts:
+      - --strip-components=1
+    creates: /usr/local/bin/node_exporter
+  become: true
+  tags: prometheus
+
+- name: Set up node_exporter.service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/node_exporter.service
+    content: |
+      [Unit]
+      Description=Node Exporter
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      User=node_exporter
+      Group=prometheus
+      Type=simple
+      ExecStart=/usr/local/bin/node_exporter
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart node_exporter
+  tags: prometheus
+
+- name: Start and enable Node Exporter
+  ansible.builtin.service:
+    name: node_exporter
+    state: started
+    enabled: yes
+  tags: prometheus
+
+
+# ЦЕНТРАЛІЗОВАНИЙ ЗБІР ЛОГІВ (Filebeat Agent)
+
+- name: Import Elastic GPG key (for Filebeat)
+  ansible.builtin.apt_key:
+    url: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    state: present
+  tags: logging_switch
+
+- name: Add Elastic repository (for Filebeat)
+  ansible.builtin.apt_repository:
+    repo: "deb https://artifacts.elastic.co/packages/8.x/apt stable main"
+    state: present
+    update_cache: yes # Оновлюємо кеш, щоб знайти Filebeat
+  tags: logging_switch
+
+# 2. Встановлення Filebeat (використовує існуючий репозиторій Elastic)
+- name: Install Filebeat package
+  ansible.builtin.apt:
+    name: filebeat
+    state: present
+  tags: logging_switch
+
+# 3. Додавання Filebeat до групи логів
+- name: Grant Filebeat access to Nginx logs
+  ansible.builtin.user:
+    name: filebeat
+    groups: adm
+    append: yes
+    state: present
+  tags: logging_switch
+
+# 4. Налаштування та запуск Filebeat
+- name: Configure Filebeat to send Nginx logs to Logstash
+  ansible.builtin.template:
+    src: filebeat.yml.j2
+    dest: /etc/filebeat/filebeat.yml
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart filebeat
+  tags: logging_switch
+
+- name: Start and enable Filebeat service
+  ansible.builtin.service:
+    name: filebeat
+    state: started
+    enabled: yes
+  tags: logging_switch

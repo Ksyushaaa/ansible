@@ -1,0 +1,44 @@
+---
+# === 1. ДОДАВАННЯ РЕПОЗИТОРІЇВ ===
+
+- name: 1. Import Grafana GPG key
+  ansible.builtin.apt_key:
+    url: https://apt.grafana.com/gpg.key
+    state: present
+
+- name: 2. Add Grafana repository to apt sources
+  ansible.builtin.apt_repository:
+    repo: "deb https://apt.grafana.com stable main"
+    state: present
+    update_cache: yes  # ОНОВЛЕННЯ КЕШУ ТУТ - КЛЮЧОВЕ
+
+# === 2. ВСТАНОВЛЕННЯ ПАКЕТІВ (ОДИН РАЗ) ===
+
+- name: 3. Install required packages (Prometheus, Grafana, etc.)
+  ansible.builtin.apt:
+    name: 
+      - prometheus
+      - grafana
+      # Якщо prometheus-node-exporter встановлюється на lb-server (роль monitoring), 
+      # то його можна встановити тут. Якщо в ролі common, то тут не треба.
+    state: present
+
+# === 3. КОНФІГУРАЦІЯ ТА ЗАПУСК ===
+
+- name: 4. Configure Prometheus to scrape all nodes
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: /etc/prometheus/prometheus.yml
+    mode: '0644'
+  notify: Restart prometheus
+
+- name: 5. Start and enable Grafana
+  ansible.builtin.service:
+    name: grafana-server
+    state: started
+    enabled: yes
+
+# === 4. ВКЛЮЧЕННЯ EFK-ЛОГІКИ ===
+- name: Include EFK (Logging Stack) configuration
+  ansible.builtin.include_tasks:
+    file: efk.yml

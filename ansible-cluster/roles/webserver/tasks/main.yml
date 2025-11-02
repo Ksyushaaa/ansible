@@ -1,0 +1,25 @@
+---
+- name: Installing Nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: yes
+
+- name: IP address for the dummy
+  ansible.builtin.set_fact:
+    server_ip: "{{ web_server_ip_1 if inventory_hostname == 'web-1' else web_server_ip_2 }}"
+
+- name: HTML placeholder
+  ansible.builtin.copy:
+    content: "<h1> Hello from Web Server ({{ server_ip }}) - Managed by Ansible!</h1>"
+    dest: /var/www/html/index.nginx-debian.html
+    owner: www-data
+    group: www-data
+    mode: '0644'
+  notify: Restart nginx
+
+- name: Nginx starts
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: yes
